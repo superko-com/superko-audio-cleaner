@@ -24,4 +24,4 @@ StartupWMClass=superko-audio-cleaner-v5
 Terminal=false
 Categories=AudioVideo;Audio;
 EOF
-echo 'Installed Superko Audio Cleaner V5. Previous version retained.'
+echo 'Installed Superko Audio Cleaner v5.2.0. Previous version retained.'

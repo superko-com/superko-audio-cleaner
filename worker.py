@@ -20,7 +20,9 @@ class Worker:
     run(['ffmpeg','-v','error','-y','-i',str(src),'-ar','16000','-ac','1','-c:a','pcm_s16le',str(inp/'audio.wav')]); (inp/'audio.lab').write_text(txt,encoding='utf-8')
     self.q.put(('status','Aligning speech and transcript…'))
     mfa=Path(sys.executable).parent/'mfa'
-    run([str(mfa),'align',str(inp),model,model,str(out),'--clean','--num_jobs','2'])
+    config=t/'alignment.yaml'
+    config.write_text('beam: 100\nretry_beam: 400\n',encoding='utf-8')
+    run([str(mfa),'align',str(inp),model,model,str(out),'--clean','--num_jobs','2','--config_path',str(config)])
     grid=out/'audio.TextGrid'; tg=textgrid.openTextgrid(str(grid),includeEmptyIntervals=True); words=tg.getTier('words')
     self.q.put(('status','Reducing pauses and protecting speech…'))
     run(['ffmpeg','-v','error','-y','-i',str(src),'-c:a','pcm_f32le',str(t/'original.wav')]); audio,sr=sf.read(t/'original.wav',always_2d=True,dtype='float32')

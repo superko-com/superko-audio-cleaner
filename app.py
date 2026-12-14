@@ -32,7 +32,7 @@ class App(Gtk.Window):
  def about(self,*_):
   d=Gtk.Dialog(title='About & Credits',transient_for=self,modal=True); d.add_button('Close',Gtk.ResponseType.CLOSE)
   b=d.get_content_area(); b.set_spacing(10); b.set_border_width(16)
-  self.label(b,'Superko Audio Cleaner · 5.1.0 RC')
+  self.label(b,'Superko Audio Cleaner · 5.2.0')
   self.label(b,'Powered by Montreal Forced Aligner and open-source libraries.')
   for name,url in [('Superko Website (Czech)','https://www.superko.com'),('Juperko Website (English)','https://www.juperko.com'),('Superko YouTube (Czech)','https://www.youtube.com/@Superko-com'),('Juperko YouTube (English)','https://www.youtube.com/@juperko'),('Source code','https://github.com/superko-com/superko-audio-cleaner')]:
    b.pack_start(Gtk.LinkButton.new_with_label(url,name),False,False,0)

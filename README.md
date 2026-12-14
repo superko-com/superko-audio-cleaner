@@ -119,7 +119,13 @@ Third-party dependencies and language models retain their respective licenses. T
 
 ## Project Status
 
-Version 5.1.0 Release Candidate.
+Version 5.2.0.
+
+### Improved long audio support
+
+Version 5.2.0 improves MFA alignment by increasing the alignment beam to 100 and retry beam to 400.
+
+Successfully tested with a 45-minute Czech voiceover recording. Longer recordings may require additional processing time and memory. Recordings exceeding 45 minutes have not yet been validated with this update.
 
 Bug reports, suggestions and contributions are welcome.
 
