@@ -1,3 +1,12 @@
+# Changelog
+
+## v5.3.0 - 2026-12-15
+
+- Keep original timing or adjust paragraph pauses in single files and batches.
+- Improve alignment on recordings with long digital silence using a temporary analysis copy and two alignment checks.
+- Reduce isolated breath sounds while protecting uncertain word boundaries.
+- Add persistent diagnostics, safer export handling, settings migration, backups and 15 automated tests.
+
 ## v5.2.0 - 2026-12-14
 
 - Improved MFA alignment for long audio recordings.
@@ -6,8 +15,6 @@
 - Successfully tested with a 45-minute Czech voiceover.
 - Preserved existing GUI and audio processing features.
 - Long recordings may require additional processing time and memory.
-
-# Changelog
 
 ## 5.1.0 RC
 - Native GTK interface, custom icon, About & Credits links and release documentation.

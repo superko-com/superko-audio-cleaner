@@ -5,3 +5,8 @@ __pycache__/
 *.TextGrid
 *.lab
 .env
+
+logs/
+*.log
+settings_v5*.json
+*.bak

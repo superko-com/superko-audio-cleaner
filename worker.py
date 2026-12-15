@@ -1,42 +1,534 @@
+"""Superko 5.2 local repair. All edit coordinates are source frames."""
+
+import sys, os, json, subprocess, tempfile, logging, re, unicodedata, shutil, bisect
 from pathlib import Path
-import sys, subprocess, tempfile, json
+from importlib import metadata
 import numpy as np
 import soundfile as sf
 from praatio import textgrid
-class Worker:
- def __init__(self): self.q=self
- def put(self,event):
-  kind,val=event
-  if kind=="done": val=[str(val[0]),val[1],val[2]]
-  print(json.dumps([kind,val]),flush=True)
- def process(self,src,txt,model,p,g,r,f):
-  try:
-   with tempfile.TemporaryDirectory(prefix='superko-') as tmp:
-    t=Path(tmp); inp=t/'input'; out=t/'output'; inp.mkdir(); out.mkdir()
-    def run(args):
-     proc=subprocess.run(args,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
-     if proc.returncode: raise RuntimeError(proc.stdout[-3500:])
-    self.q.put(('status','Preparing audio…'))
-    run(['ffmpeg','-v','error','-y','-i',str(src),'-ar','16000','-ac','1','-c:a','pcm_s16le',str(inp/'audio.wav')]); (inp/'audio.lab').write_text(txt,encoding='utf-8')
-    self.q.put(('status','Aligning speech and transcript…'))
-    mfa=Path(sys.executable).parent/'mfa'
-    config=t/'alignment.yaml'
-    config.write_text('beam: 100\nretry_beam: 400\n',encoding='utf-8')
-    run([str(mfa),'align',str(inp),model,model,str(out),'--clean','--num_jobs','2','--config_path',str(config)])
-    grid=out/'audio.TextGrid'; tg=textgrid.openTextgrid(str(grid),includeEmptyIntervals=True); words=tg.getTier('words')
-    self.q.put(('status','Reducing pauses and protecting speech…'))
-    run(['ffmpeg','-v','error','-y','-i',str(src),'-c:a','pcm_f32le',str(t/'original.wav')]); audio,sr=sf.read(t/'original.wav',always_2d=True,dtype='float32')
-    if abs(len(audio)/sr-tg.maxTimestamp)>0.15: raise ValueError('Alignment duration does not match audio.')
-    gain=10**(-r/20); count=0; total=0
-    for start,end,label in words.entries:
-     if label.strip() or end-start<g: continue
-     a=max(0,int((start+p)*sr)); b=min(len(audio),int((end-p)*sr)); n=b-a
-     if n<=0:continue
-     env=np.full(n,gain,dtype=np.float32); fade=min(int(f*sr),n//2)
-     if fade: env[:fade]=np.linspace(1,gain,fade); env[-fade:]=np.linspace(gain,1,fade)
-     audio[a:b]*=env[:,None]; count+=1; total+=n/sr
-    dest=Path(sys.argv[8]); sf.write(dest,audio,sr,subtype='FLOAT'); self.q.put(('done',(dest,count,total)))
-  except Exception as e:self.q.put(('error',str(e)))
 
-if __name__=="__main__":
- Worker().process(Path(sys.argv[1]),Path(sys.argv[2]).read_text(),sys.argv[3],*map(float,sys.argv[4:8]))
+BASE = Path.home() / "Superko-Audio-Cleaner"
+RATE = 16000
+BLOCK = 65536
+
+
+def event(k, v):
+    print(json.dumps([k, v]), flush=True)
+
+
+def tokens(s):
+    return re.findall(
+        r"[^\W_]+(?:'[^\W_]+)*",
+        unicodedata.normalize("NFC", s).casefold().replace("’", "'"),
+    )
+
+
+def parse(s):
+    # A blank line separates paragraphs. With no blank lines, one line per paragraph.
+    s = s.strip().replace("\r\n", "\n").replace("\r", "\n").replace("\u2029", "\n\n")
+    parts = re.split(r"\n[ \t]*\n+", s)
+    if len(parts) == 1:
+        parts = s.splitlines()
+    words = []
+    boundaries = set()
+    for part in parts:
+        w = tokens(part)
+        if not w:
+            continue
+        if words:
+            boundaries.add(len(words))
+        words.extend(w)
+    if not words:
+        raise ValueError("No transcript words.")
+    return words, boundaries
+
+
+def copy_frames(src, out, n):
+    while n:
+        buf = src.read(min(BLOCK, n), dtype="float32", always_2d=True)
+        if not len(buf):
+            raise EOFError("Truncated audio")
+        out.write(buf)
+        n -= len(buf)
+
+
+def compact(path, proxy, pad=3200):
+    # Retain both acoustic edges. No alteration of the export source.
+    cuts = []
+    last = None
+    offset = 0
+    with sf.SoundFile(path) as src:
+        for x in src.blocks(blocksize=BLOCK, dtype="int16"):
+            ix = np.flatnonzero((x > 1) | (x < -1)) + offset
+            offset += len(x)
+            if not len(ix):
+                continue
+            if last is not None:
+                ix = np.r_[last, ix]
+            for i in np.flatnonzero(np.diff(ix) > RATE):
+                cuts.append((int(ix[i]) + pad, int(ix[i + 1]) - pad))
+            last = int(ix[-1])
+        if last is None:
+            raise ValueError("No signal in mono analysis track.")
+        src.seek(0)
+        seams = []
+        removed = [0]
+        with sf.SoundFile(proxy, "w", RATE, 1, subtype="PCM_16") as out:
+            for a, b in cuts:
+                copy_frames(src, out, a - src.tell())
+                seams.append(out.tell())
+                removed.append(removed[-1] + b - a)
+                src.seek(b)
+            copy_frames(src, out, len(src) - src.tell())
+    return seams, removed
+
+
+def grid_words(grid, expected, mapping, duration):
+    tg = textgrid.openTextgrid(str(grid), includeEmptyIntervals=True)
+    if abs(tg.maxTimestamp - duration) > 0.06:
+        raise ValueError("Wrong TextGrid duration")
+    tier = next(n for n in tg.tierNames if n.lower().split()[-1] == "words")
+    entries = [
+        (a, b, l.strip())
+        for a, b, l in tg.getTier(tier).entries
+        if l.strip() not in ("", "<eps>", "<sil>")
+    ]
+    seams, removed = mapping
+
+    def back(t):
+        i = round(t * RATE)
+        return (i + removed[bisect.bisect_right(seams, i)]) / RATE
+
+    result = []
+    idx = 0
+    for a, b, label in entries:
+        unknown = label.lower() in ("<unk>", "<oov>", "[unk]", "<spn>")
+        fields = [None] if unknown else tokens(label)
+        if not fields or idx + len(fields) > len(expected):
+            raise ValueError("Extra word in alignment")
+        if not unknown and fields != expected[idx : idx + len(fields)]:
+            raise ValueError(f"TextGrid mismatch at word {idx+1}")
+        if not 0 <= a < b <= duration + 0.02 or (
+            result and back(a) < result[-1][1] - 0.001
+        ):
+            raise ValueError("Invalid interval")
+        if back(b) - back(a) > max(2.5, 0.30 * len(label)):
+            raise ValueError(f"Unreliable alignment at word {idx+1}")
+        if len(fields) != 1:
+            raise ValueError("Ambiguous multiword label")
+        result.append((back(a), back(b), unknown))
+        idx += 1
+    if idx != len(expected) or all(x[2] for x in result):
+        raise ValueError("Incomplete word coverage")
+    for a, b, _ in entries:
+        i = bisect.bisect_right(seams, a * RATE)
+        if i < len(seams) and seams[i] < b * RATE:
+            raise ValueError("Word straddles removed silence")
+    return result
+
+
+def command(cmd, log, env=None):
+    logging.info("command %s", cmd)
+    with open(log, "ab") as stream:
+        subprocess.run(
+            list(map(str, cmd)),
+            stdout=stream,
+            stderr=subprocess.STDOUT,
+            env=env,
+            check=True,
+        )
+
+
+def align(tmp, logs, model, words):
+    mfa = Path(sys.executable).parent / "mfa"
+    models = (
+        Path(os.environ.get("MFA_ROOT_DIR", "~/Documents/MFA")).expanduser()
+        / "pretrained_models"
+    )
+    env = dict(
+        os.environ,
+        OPENBLAS_NUM_THREADS="1",
+        OMP_NUM_THREADS="1",
+        MKL_NUM_THREADS="1",
+        HF_HUB_OFFLINE="1",
+    )
+    if not models.is_dir():
+        raise ValueError("Local MFA models not found")
+    for kind in ("acoustic", "dictionary", "g2p"):
+        for path in (models / kind).glob(model + ".*"):
+            logging.info("%s %d bytes", path, path.stat().st_size)
+            if kind == "acoustic" and path.suffix == ".zip":
+                import zipfile
+
+                with zipfile.ZipFile(path) as z:
+                    for n in z.namelist():
+                        if Path(n).name in ("meta.json", "meta.yaml"):
+                            logging.info(
+                                "Acoustic metadata: %s", z.read(n).decode()[:3500]
+                            )
+    inp = tmp / "corpus"
+    inp.mkdir()
+    wav = inp / "audio.wav"
+    lab = inp / "audio.lab"
+    lab.write_text(" ".join(words), encoding="utf8")
+    mapping = compact(tmp / "mono.wav", wav)
+    duration = sf.info(wav).duration
+    (logs / "mapping.json").write_text(json.dumps(mapping))
+    cfg = tmp / "config.yaml"
+    cfg.write_text("beam: 30\nretry_beam: 100\n")
+    results = []
+    for mode in ("align_one", "align", "rescue"):
+        if len(results) == 2:
+            break
+        if mode == "rescue":
+            if not results:
+                break
+            wav.unlink()
+            mapping = compact(tmp / "mono.wav", wav, pad=1900)
+            (logs / "rescue-map.json").write_text(json.dumps(mapping))
+            duration = sf.info(wav).duration
+            cfg.write_text("beam: 36\nretry_beam: 120\nacoustic_scale: 0.065\n")
+        event("status", "Checking speech · " + mode + " · " + logs.name)
+        root = tmp / mode
+        root.mkdir()
+        (root / "pretrained_models").symlink_to(
+            models.resolve(), target_is_directory=True
+        )
+        env["MFA_ROOT_DIR"] = str(root)
+        out = tmp / "out"
+        if mode != "align":
+            grid = tmp / (mode + ".TextGrid")
+            cmd = [mfa, "align_one", wav, lab, model, model, grid, "--no_tokenization"]
+        else:
+            grid = out / "audio.TextGrid"
+            cmd = [mfa, mode, inp, model, model, out, "--num_jobs", "1"]
+        try:
+            command(
+                cmd + ["--clean", "--config_path", cfg], logs / (mode + ".log"), env
+            )
+            shutil.copyfile(grid, logs / (mode + ".TextGrid"))
+            result = grid_words(grid, words, mapping, duration)
+            logging.info(
+                "%s accepted %d words %d unknown",
+                mode,
+                len(result),
+                sum(x[2] for x in result),
+            )
+            results.append(result)
+        except Exception:
+            logging.exception("Rejected %s", mode)
+        finally:
+            for p in root.rglob("*.log"):
+                dest = logs / mode / p.relative_to(root)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(p, dest)
+    if not results:
+        raise ValueError("No verified word alignment. No audio exported.")
+    return results
+
+
+def silent_span(x, sr, need):
+    # Require a contiguous very quiet region in every channel, before reduction.
+    q = max(1, round(0.005 * sr))
+    n = len(x) // q
+    if not n:
+        return None
+    peaks = np.abs(x[: n * q].reshape(n, -1)).max(axis=1)
+    edges = np.flatnonzero(np.diff(np.r_[False, peaks <= 0.0001, False].astype(int)))
+    spans = [
+        (a * q, b * q) for a, b in edges.reshape(-1, 2) if (b - a) * q >= need + 4 * q
+    ]
+    if not spans:
+        return None
+    a, b = max(spans, key=lambda e: e[1] - e[0])
+    return (a + b - need) // 2
+
+
+def risky(x, sr):
+    """Conservative veto on loud, periodic or sibilant material in a proposed gap."""
+    if np.max(np.abs(x)) >= 0.1:
+        return True
+    n = round(sr * 0.032)
+    if len(x) < n:
+        return True
+    win = np.hanning(n)
+    freq = np.fft.rfftfreq(n, 1 / sr)
+    for ch in x.T:
+        frames = np.lib.stride_tricks.sliding_window_view(ch, n)[:: n // 2]
+        active = frames[np.max(np.abs(frames), axis=1) > 0.002]
+        for frame in active:
+            power = np.abs(np.fft.rfft(frame * win)) ** 2
+            energy = power.sum()
+            if energy <= 1e-12:
+                continue
+            if power[freq > 4800].sum() > 0.58 * energy:
+                return True
+            corr = np.fft.irfft(power, n=n)
+            if np.max(corr[round(sr / 420) : round(sr / 85)]) > 0.55 * corr[0]:
+                return True
+    return False
+
+
+def isolated_air(x, sr):
+    """Only isolated low-energy unvoiced tails that lead into long silence."""
+    step = round(0.01 * sr)
+    blocks = x[: len(x) // step * step].reshape(-1, step, x.shape[1])
+    rms = np.sqrt(np.mean(blocks**2, axis=1).max(axis=1))
+    peaks = np.max(np.abs(blocks), axis=(1, 2))
+    edges = np.flatnonzero(np.diff(np.r_[False, peaks < 0.00015, False].astype(int)))
+    for end, stop in edges.reshape(-1, 2):
+        if stop - end < 45 or end < 12:
+            continue
+        valleys = np.flatnonzero(rms[:end] < 0.0012)
+        valleys = valleys[valleys < end - 8]
+        if not len(valleys):
+            continue
+        start = int(valleys[-1])
+        if not 10 <= end - start <= 85:
+            continue
+        if max(rms[start:end]) > 0.032 or max(rms[start:end]) < 0.0018:
+            continue
+        if max(peaks[start:end]) > 0.115:
+            continue
+        lo = max(0, start - 3) * step
+        hi = int(end + 4) * step
+        if np.max(rms[lo // step : start + 1]) > 0.003:
+            continue
+        n = round(0.032 * sr)
+        win = np.hanning(n)
+        hz = np.fft.rfftfreq(n, 1 / sr)
+        unsafe = False
+        for channel in x[lo:hi].T:
+            frames = np.lib.stride_tricks.sliding_window_view(channel, n)[::step]
+            streak = 0
+            for frame in frames:
+                if np.mean(frame**2) < 0.001**2:
+                    streak = 0
+                    continue
+                power = abs(np.fft.rfft(frame * win)) ** 2
+                corr = np.fft.irfft(power, n=n)
+                harmonic = max(corr[round(sr / 420) : round(sr / 85)]) / max(
+                    corr[0], 1e-15
+                )
+                streak = streak + 1 if harmonic > 0.55 else 0
+                if (
+                    streak >= 3
+                    or harmonic > 0.75
+                    or power[hz > 4800].sum() > 0.58 * power.sum()
+                ):
+                    unsafe = True
+                    break
+            if unsafe:
+                break
+        if not unsafe:
+            return lo, hi
+    return None
+
+
+def render(path, dest, results, boundaries, target, params, report):
+    p, g, r, f = params
+    if target and not 1 <= target <= 10:
+        raise ValueError("Invalid target")
+    edited = skipped = count = shift = total = 0
+    with sf.SoundFile(path) as src:
+        sr = src.samplerate
+        fmt = (
+            "RF64"
+            if (len(src) + len(boundaries) * target * sr) * src.channels * 4
+            > 4200000000
+            else "WAV"
+        )
+        with sf.SoundFile(
+            dest, "w", sr, src.channels, format=fmt, subtype="FLOAT"
+        ) as out:
+            primary = results[0]
+            for i in range(1, len(primary)):
+                pairs = [(v[i - 1], v[i]) for v in results]
+                left, right = pairs[0]
+                start = round(left[1] * sr)
+                end = round(right[0] * sr)
+                change = bool(target and i in boundaries)
+                if not change and end - start < g * sr:
+                    continue
+                unknown = any(l[2] or h[2] for l, h in pairs)
+                spread = max(
+                    max(abs(l[1] - left[1]), abs(h[0] - right[0])) for l, h in pairs
+                )
+                certain = len(results) > 1 and spread <= 0.120001 and not unknown
+                guard = round(max(p, 0.1 if certain else 0.20) * sr)
+                a = round(max(l[1] for l, h in pairs) * sr) + guard
+                b = round(min(h[0] for l, h in pairs) * sr) - guard
+                row = dict(
+                    word=i,
+                    start=start,
+                    end=end,
+                    output_start=start + shift,
+                    spread=spread,
+                    unknown=unknown,
+                )
+                if (
+                    b - a < round(0.025 * sr)
+                    or b - a > sr * 60
+                    or spread > 0.300001
+                    or a < src.tell()
+                    or b > len(src)
+                ):
+                    skipped += int(change)
+                    row["skip"] = "uncertain boundaries or no room"
+                    report.append(row)
+                    continue
+                copy_frames(src, out, a - src.tell())
+                x = src.read(b - a, dtype="float32", always_2d=True)
+                if not np.isfinite(x).all():
+                    raise ValueError("Invalid audio samples")
+                delta = round(target * sr) - (end - start) if change else 0
+                pos = silent_span(x, sr, max(0, -delta)) if delta else None
+                # A wide confirmed digital silence permits a silent splice even by an
+                # unknown token. Never reduce the gain of that uncertain region.
+                verified_silence = (
+                    len(results) > 1
+                    and spread <= 0.120001
+                    and len(x) > sr
+                    and silent_span(x, sr, max(0, -delta) + round(0.45 * sr))
+                    is not None
+                )
+                if delta and (pos is None or not (certain or verified_silence)):
+                    skipped += 1
+                    row["skip"] = "insufficient silence or uncertain word"
+                    delta = 0
+                elif change:
+                    edited += 1
+                region = None
+                if r > 0 and end - start >= g * sr and len(results) >= 2:
+                    if len(x) > sr and not (certain and not risky(x, sr)):
+                        region = isolated_air(x, sr)
+                    if region is None and certain and not risky(x, sr):
+                        # Do not truncate a breath that crosses the protected margin.
+                        edge = round(0.012 * sr)
+                        if (
+                            len(x) > sr
+                            or max(
+                                np.sqrt(np.mean(part**2, axis=0)).max()
+                                for part in (x[:edge], x[-edge:])
+                            )
+                            < 0.003
+                        ):
+                            region = (0, len(x))
+                if region is not None:
+                    lo, hi = region
+                    part = x[lo:hi]
+                    fade = min(max(round(f * sr), round(0.005 * sr)), len(part) // 2)
+                    gain = 10 ** (-r / 20)
+                    ramp = np.linspace(1, gain, fade, dtype="float32")[:, None]
+                    part[:fade] *= ramp
+                    part[-fade:] *= ramp[::-1]
+                    part[fade:-fade] *= gain
+                    total += len(part)
+                    count += 1
+                    row["attenuation"] = [int(a + lo), int(a + hi)]
+                if delta:
+                    j = pos + max(0, -delta)
+                    n = round(0.004 * sr)
+                    ramp = np.linspace(1, 0, n, dtype="float32")[:, None]
+                    x[pos - n : pos] *= ramp
+                    x[j : j + n] *= ramp[::-1]
+                    out.write(x[:pos])
+                    if delta > 0:
+                        out.write(np.zeros((delta, src.channels), dtype="float32"))
+                    out.write(x[j:])
+                    row["splice"] = [int(a + pos), int(a + j), delta]
+                    shift += delta
+                else:
+                    out.write(x)
+                row["output_end"] = end + shift
+                report.append(row)
+            copy_frames(src, out, len(src) - src.tell())
+            if out.tell() != len(src) + shift:
+                raise ValueError("Output frame count mismatch")
+    return count, total / sr, edited, skipped
+
+
+def main():
+    os.umask(0o077)
+    root = BASE / "logs"
+    root.mkdir(parents=True, exist_ok=True)
+    import datetime
+
+    logs = Path(
+        tempfile.mkdtemp(
+            prefix=datetime.datetime.now().strftime("%Y%m%d-%H%M%S-"), dir=root
+        )
+    )
+    logging.basicConfig(
+        filename=logs / "run.log", level=logging.INFO, format="%(asctime)s %(message)s"
+    )
+    try:
+        src, txt, model = sys.argv[1:4]
+        dest = Path(sys.argv[8])
+        if dest.exists() or dest.is_symlink():
+            raise ValueError("Output already exists")
+        for name in (
+            "montreal-forced-aligner",
+            "kalpy",
+            "numpy",
+            "soundfile",
+            "praatio",
+        ):
+            try:
+                logging.info("%s %s", name, metadata.version(name))
+            except metadata.PackageNotFoundError:
+                records = list((Path(sys.prefix) / "conda-meta").glob(name + "-*.json"))
+                logging.info("%s conda: %s", name, [p.stem for p in records])
+        words, bounds = parse(Path(txt).read_text(encoding="utf-8-sig"))
+        params = list(map(float, sys.argv[4:8]))
+        target = float(sys.argv[9])
+        logging.info(
+            "params %s target %s boundaries %s", params, target, sorted(bounds)
+        )
+        with tempfile.TemporaryDirectory(dir=dest.parent) as folder:
+            tmp = Path(folder)
+            original = tmp / "original.wav"
+            tmpout = tmp / "ready.wav"
+            common = [
+                "ffmpeg",
+                "-nostdin",
+                "-v",
+                "error",
+                "-xerror",
+                "-i",
+                src,
+                "-map",
+                "0:a:0",
+            ]
+            command(
+                common
+                + ["-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", tmp / "mono.wav"],
+                logs / "decode.log",
+            )
+            results = align(tmp, logs, model, words)
+            if len(results) < 2:
+                raise ValueError("Only one alignment passed. No edits made.")
+            event("status", "Verifying pauses and rendering…")
+            command(
+                common + ["-c:a", "pcm_f32le", "-rf64", "auto", original],
+                logs / "decode.log",
+            )
+            if (
+                abs(sf.info(original).duration - sf.info(tmp / "mono.wav").duration)
+                > 0.005
+            ):
+                raise ValueError("Audio duration mismatch")
+            report = []
+            stats = render(original, tmpout, results, bounds, target, params, report)
+            (logs / "edits.json").write_text(json.dumps(report, indent=2))
+            os.link(tmpout, dest)
+            event("done", [str(dest), *stats, str(logs)])
+    except Exception as exc:
+        logging.exception("Processing failed")
+        event("error", str(exc)[:220] + "\nLogs: " + str(logs))
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

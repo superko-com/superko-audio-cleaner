@@ -6,6 +6,10 @@ Superko Audio Cleaner uses transcript-guided forced alignment to reduce unwanted
 
 Designed for content creators working with ElevenLabs and other text-to-speech platforms.
 
+## Version 5.3.0
+
+Keep the original pacing or set paragraph pauses from 1 to 10 seconds in 0.1-second steps. The cleaner compares two alignments and skips uncertain edits. [Release notes](CHANGELOG.md)
+
 ## Key Features
 
 - Free and open-source software
@@ -47,7 +51,7 @@ Download and extract the release archive, open a terminal inside the extracted d
 
     bash install.sh
 
-Existing V5 users can update using:
+Existing V5 users with MFA 3.4.x in the default superko-v4 environment can close the application and update using:
 
     bash update.sh
 
@@ -61,11 +65,13 @@ Internet access and sudo permissions are required during installation. Review th
 2. Paste the exact spoken transcript.
 3. Select Czech or English.
 4. Choose a processing profile.
-5. Click Process audio.
+5. Keep original pauses or uncheck that option and choose a duration (default 3 seconds). Click Process audio.
 6. Compare the original and cleaned recordings.
 7. Export the processed audio.
 
-Batch mode supports matching audio and TXT filenames.
+Separate paragraphs with blank lines. If the transcript contains no blank lines, each nonempty line counts as a paragraph. Use matching audio and UTF-8 TXT filenames for batch mode. Choose a new output filename. WAV preserves the decoded samples outside edited regions. MP3 encoding is lossy.
+
+Open **Logs** to review skipped boundaries. Local diagnostics may contain transcripts and file paths. Read [PRIVACY.md](PRIVACY.md) before sharing logs.
 
 ## Privacy
 
@@ -75,11 +81,11 @@ Internet access is required to download dependencies and language models during 
 
 ## Limitations
 
-The application attenuates aligned pauses rather than individually classifying breathing sounds.
+The cleaner shortens near-digital silence in a temporary analysis copy and maps alignment times back to the source. It uses acoustic checks to detect isolated breath-like sounds. Some breaths may remain. If two usable alignments cannot be obtained, processing stops without exporting.
 
 Incorrect transcripts or inaccurate alignment may affect speech. Breaths immediately adjacent to spoken words may remain. Playback comparison is approximate.
 
-English processing and Ubuntu 24.04 require further validation.
+Multi-hour alignment can require significant memory and disk space. Full multi-hour alignment and Ubuntu 24.04 need further testing.
 
 ## About Superko and Juperko
 
@@ -117,18 +123,8 @@ The original application code is released under the MIT License.
 
 Third-party dependencies and language models retain their respective licenses. The complete version-specific dependency license audit is pending.
 
-## Project Status
+## Tests and rollback
 
-Version 5.2.0.
-
-### Improved long audio support
-
-Version 5.2.0 improves MFA alignment by increasing the alignment beam to 100 and retry beam to 400.
-
-Successfully tested with a 45-minute Czech voiceover recording. Longer recordings may require additional processing time and memory. Recordings exceeding 45 minutes have not yet been validated with this update.
-
-Bug reports, suggestions and contributions are welcome.
-
----
+Run `~/.local/bin/micromamba run -n superko-v4 python test_audio.py` from the source directory. The installer runs the same 15 tests. It prints a backup directory and a restore command for application files and settings. System packages and models are managed separately.
 
 Developed by Superko.

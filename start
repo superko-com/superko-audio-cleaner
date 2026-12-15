@@ -1,0 +1,5 @@
+#!/bin/bash
+set -eu
+umask 077
+mkdir -p "$HOME/Superko-Audio-Cleaner/logs"
+exec /usr/bin/python3 "$(dirname "$0")/app.py" >>"$HOME/Superko-Audio-Cleaner/logs/gui.log" 2>&1
