@@ -1,12 +1,52 @@
 # Superko Audio Cleaner
 
+[English](#english) · [Česky](#česky)
+
+## Česky
+
+Superko Audio Cleaner 5.4.0 lokálně zeslabuje nádechy mezi slovy i odstavci. Podporuje českou a anglickou řeč, WAV a MP3, přetažení souborů, dávky, porovnání přehrávek a export. Přepis pomáhá chránit řeč. Nepřesné zarovnání může poškodit koncovky a některé nádechy mohou zůstat.
+
+### Nový notebook a aktualizace
+
+Doporučujeme Ubuntu Desktop 22.04 x86-64, pro delší nahrávky 16 GB RAM, několik GB volného místa a prostor pro pracovní WAV. Samostatná grafická karta není potřeba. Ubuntu 24.04 zatím není ověřené. Instalace vyžaduje internet a oprávnění sudo.
+
+1. Zavři Cleaner. Z [vydání 5.4.0](https://github.com/superko-com/superko-audio-cleaner/releases/tag/v5.4.0) stáhni Superko-Audio-Cleaner-5.4.0-Install.sh.
+2. Ve složce se souborem otevři terminál a jako běžný uživatel spusť následující příkaz.
+
+       bash Superko-Audio-Cleaner-5.4.0-Install.sh
+
+3. Po dokončení spusť Superko Audio Cleaner z nabídky aplikací.
+
+Alternativně rozbal ZIP a v rozbalené složce spusť bash install.sh nebo pro aktualizaci bash update.sh. Předchozí verzi nepotřebuješ. Skript přes apt doinstaluje GTK a FFmpeg. Při čisté instalaci získá Micromambu 2.10.0, prostředí s MFA 3.4.5 a Kalpy 0.10.6, český slovník a model 3.3.0 a anglický slovník a model 3.1.0. Stávající kompatibilní prostředí superko-v4 znovu použije. Nastavení V5 zůstává zachováno.
+
+### Zpracování a kontrola
+
+Vyber soubor, vlož nebo načti přesný přepis a zvol jazyk. Odstavce odděl prázdným řádkem. Bez prázdných řádků se každý neprázdný řádek počítá jako odstavec. V dávce použij pro každé audio stejně pojmenovaný TXT v UTF-8.
+
+Zvol Gentle, Standard, Aggressive nebo Custom. Word protection chrání okraje slov, Minimum pause určuje minimální pauzu, Reduction útlum a Fade přechod. In-sentence breath reduction zapíná doplňkové čištění uvnitř vět. Keep original pauses zachová časování. Po vypnutí nastav délku pauzy od 1 do 10 sekund po 0,1 s. Výchozí délka je 3 s. Nejisté úpravy může aplikace vynechat.
+
+Spusť Process audio, porovnej výsledek s originálem a exportuj pod novým názvem. Pro další úpravy zvol WAV. MP3 je ztrátový formát.
+
+### Potíže a návrat k záloze
+
+- Při chybě stahování zkontroluj disk a připojení ke GitHubu, Ubuntu, micro.mamba.pm a conda.anaconda.org. Při neshodě kontrolních součtů ponech existující modely a prověř jejich verzi.
+- Pokud chybí ikona, spusť ~/.local/share/superko-audio-cleaner-v5/start a zkontroluj ~/Superko-Audio-Cleaner/logs/gui.log. Při potížích s přehráváním ověř ffplay.
+- Pokud selže zarovnání, zkontroluj jazyk, přepis a pořadí vět. Pokud chybí koncovky, zvyš ochranu slov nebo vypni doplňkové čištění a začni z originálu. Logy mohou obsahovat soukromý text a cesty.
+- Instalátor spouští 18 testů. Pro návrat zavři aplikaci, odlož aktuální instalaci stranou a obnov složku previous-installation z příslušné zálohy ~/Superko-backup-* do ~/.local/share/superko-audio-cleaner-v5, pokud záloha tuto složku obsahuje. Systémové balíčky a modely se obnovují zvlášť.
+
+## English
+
 Free, open-source, offline breath reduction software for AI voiceovers, podcasts, audiobooks, meditation recordings and professional narration.
 
 Superko Audio Cleaner uses transcript-guided forced alignment to reduce unwanted breathing sounds and background noise between spoken words while helping preserve the original voice, pronunciation and timing.
 
 Designed for content creators working with ElevenLabs and other text-to-speech platforms.
 
-## Version 5.3.0
+## Version 5.4.0
+
+**In-sentence breath reduction** is enabled by default for new settings. It checks short gaps inside paragraphs for breath-like sounds. Switch it off to use the 5.3 processing rules. The setting also applies to batch jobs.
+
+For gaps up to 1.15 seconds, the new mode limits attenuation to 22 dB and uses a separate protection margin of 25 ms or Word protection minus 55 ms, whichever is greater. It skips uncertain boundaries. Listen to word endings before exporting. Some breaths may remain.
 
 Keep the original pacing or set paragraph pauses from 1 to 10 seconds in 0.1-second steps. The cleaner compares two alignments and skips uncertain edits. [Release notes](CHANGELOG.md)
 
@@ -43,21 +83,19 @@ The application identifies gaps between words and reduces unwanted sounds within
 
 ## Installation
 
-Target platforms: Ubuntu 22.04 and 24.04, x86-64.
+Use Ubuntu Desktop 22.04 x86-64 with sudo access, internet for setup and several GB free plus space for temporary WAV files. 16 GB RAM is recommended for long recordings. No dedicated GPU is needed. Ubuntu 24.04 has not been validated.
 
-Ubuntu 22.04 has been tested. Ubuntu 24.04 requires further validation.
+Download Superko-Audio-Cleaner-5.4.0-Install.sh from the [release](https://github.com/superko-com/superko-audio-cleaner/releases/tag/v5.4.0). Open a terminal in the download folder. For both new installations and updates close the app, then run as a normal user.
 
-Download and extract the release archive, open a terminal inside the extracted directory and run:
+    bash Superko-Audio-Cleaner-5.4.0-Install.sh
 
-    bash install.sh
+Alternatively extract the project ZIP and run bash install.sh or bash update.sh in the extracted folder. All three commands run the same installer. No earlier version is needed. Open Superko Audio Cleaner from Applications.
 
-Existing V5 users with MFA 3.4.x in the default superko-v4 environment can close the application and update using:
+The script installs GTK, FFmpeg and system dependencies through apt. New installations use Micromamba 2.10.0, the pinned linux-64.lock environment including MFA 3.4.5 and Kalpy 0.10.6, and the Czech 3.3.0 and English 3.1.0 MFA dictionaries and acoustic models. Existing Micromamba and compatible superko-v4 environments are reused. The installer stops on conflicting model hashes. Keep existing models until you have checked which other programs use them.
 
-    bash update.sh
+### Troubleshooting
 
-Launch Superko Audio Cleaner from your application menu.
-
-Internet access and sudo permissions are required during installation. Review the installation scripts before running them.
+If downloads fail, check disk space and access to Ubuntu mirrors, micro.mamba.pm, conda.anaconda.org and GitHub. Retry after restoring connectivity. For a failed launch, run ~/.local/share/superko-audio-cleaner-v5/start and check ~/Superko-Audio-Cleaner/logs/gui.log. For alignment errors verify the language, exact transcript and audio order. For clipped endings disable in-sentence reduction or increase Word protection and compare again from the original. Check ffplay availability for playback problems.
 
 ## Usage
 
@@ -125,6 +163,6 @@ Third-party dependencies and language models retain their respective licenses. T
 
 ## Tests and rollback
 
-Run `~/.local/bin/micromamba run -n superko-v4 python test_audio.py` from the source directory. The installer runs the same 15 tests. It prints a backup directory and a restore command for application files and settings. System packages and models are managed separately.
+Run `~/.local/bin/micromamba run -n superko-v4 python test_audio.py` from the source directory. The installer runs the same 18 tests. It prints a backup directory under ~/Superko-backup-*. To roll back, close the app, retain the current directory separately and copy previous-installation back to ~/.local/share/superko-audio-cleaner-v5 if present. V5 settings are left in place. System packages and models are managed separately.
 
 Developed by Superko.

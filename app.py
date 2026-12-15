@@ -18,7 +18,7 @@ PROFILES = {
 
 class App(Gtk.Window):
     def __init__(self):
-        super().__init__(title="Superko Audio Cleaner · 5.3.0")
+        super().__init__(title="Superko Audio Cleaner · 5.4.0")
         self.set_default_size(900, 680)
         self.set_border_width(20)
         self.set_icon_from_file(str(HERE / "icon.svg"))
@@ -134,6 +134,12 @@ class App(Gtk.Window):
         self.text.set_tooltip_text(
             "Separate paragraphs with blank lines. Without blank lines each line is a paragraph."
         )
+        self.inside=Gtk.CheckButton.new_with_label("In-sentence breath reduction")
+        self.inside.set_active(self.cfg.get("inside",True))
+        self.inside.set_tooltip_text("Short gaps use a separate margin (25 ms at Standard, increasing above 80 ms Word protection). Maximum reduction 22 dB. Turn off to use the 5.3 algorithm.")
+        row=self.row(box)
+        row.pack_start(self.inside,False,False,0)
+        self.label(row,"Short gaps · 25 ms minimum protection · up to 22 dB")
         self.summary = []
         self.reports = self.button(row, "Logs", self.logs)
         row = self.row(box)
@@ -170,7 +176,7 @@ class App(Gtk.Window):
         b = d.get_content_area()
         b.set_spacing(10)
         b.set_border_width(16)
-        self.label(b, "Superko Audio Cleaner · 5.3.0")
+        self.label(b, "Superko Audio Cleaner · 5.4.0")
         self.label(b, "Powered by Montreal Forced Aligner and open-source libraries.")
         for name, url in [
             ("Superko Website (Czech)", "https://www.superko.com"),
@@ -297,7 +303,7 @@ class App(Gtk.Window):
             lang=self.lang.get_active_text(),
             params=[s.get_value() for s in self.params],
             lastdir=self.lastdir,
-            keep=self.keep.get_active(),
+            keep=self.keep.get_active(), inside=self.inside.get_active(),
             seconds=round(self.seconds.get_value(), 1),
         )
         with tempfile.NamedTemporaryFile(dir=BASE, mode="w", delete=False) as fp:
@@ -347,6 +353,7 @@ class App(Gtk.Window):
         dest.unlink(missing_ok=True)
         src = self.src
 
+        inside="1" if self.inside.get_active() else "0"
         def work():
             try:
                 proc = subprocess.Popen(
@@ -357,7 +364,7 @@ class App(Gtk.Window):
                         model,
                         *map(str, (p / 1000, g / 1000, r, f / 1000)),
                         str(dest),
-                        target,
+                        target, inside,
                     ],
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
@@ -401,7 +408,7 @@ class App(Gtk.Window):
         self.seek.set_range(0, max(self.duration, 1))
         self.seek.set_value(0)
         self.status.set_text(
-            f"Attenuated {v[1]} gaps · Paragraphs adjusted {v[3]} · Skipped {v[4]} · See Logs for details."
+            f"Attenuated {v[1]} gaps ({v[6]} in-sentence) · Paragraphs adjusted {v[3]} · Skipped {v[4]} · See Logs for details."
         )
         if self.batchdir:
             self.summary.append((self.src.name, v[4]))

@@ -1,5 +1,13 @@
 # Changelog
 
+## v5.4.0 - 2026-12-15
+
+- Add optional in-sentence breath reduction for Czech and English recordings, including batches.
+- Check both word alignments, the sound envelope, periodicity and high-frequency energy before reducing a short gap.
+- Preserve paragraph timing controls and the option to use the 5.3 processing rules.
+- Keep V5 settings and back up existing application files.
+- Expand the test suite to 18 tests.
+
 ## v5.3.0 - 2026-12-15
 
 - Keep original timing or adjust paragraph pauses in single files and batches.

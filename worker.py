@@ -325,7 +325,44 @@ def isolated_air(x, sr):
     return None
 
 
-def render(path, dest, results, boundaries, target, params, report):
+def sentence_air(signal, sr):
+    """Check a whole interword gap before reducing any of it."""
+    if sr < 12000 or len(signal)<.21*sr or len(signal)>1.15*sr:
+        return False
+    step=round(.01*sr)
+    blocks=signal[:len(signal)//step*step].reshape(-1,step,signal.shape[1])
+    level=np.sqrt(np.mean(blocks**2,axis=1)).max(axis=1)
+    peak=float(level.max())
+    if not .002<peak<.032 or np.abs(signal).max()>.11:
+        return False
+    # Require a rise and fall. Reject sustained noise and multiple events.
+    if min(level[:5])>peak*.45 or min(level[-3:])>peak*.65:
+        return False
+    smooth=np.median(np.lib.stride_tricks.sliding_window_view(level,3),axis=1)
+    active=np.flatnonzero(smooth>max(.001,peak*.30))
+    if len(active)<8 or np.max(np.diff(active))>5:
+        return False
+    n=round(.032*sr)
+    win=np.hanning(n)
+    hz=np.fft.rfftfreq(n,1/sr)
+    for ch in signal.T:
+        frames=np.lib.stride_tricks.sliding_window_view(ch,n)[::step]
+        streak=0
+        for frame in frames:
+            if np.mean(frame**2)<.0015**2:continue
+            power=np.abs(np.fft.rfft(frame*win))**2
+            energy=power.sum()
+            if energy<=1e-12:continue
+            if power[hz>4600].sum()>.40*energy:
+                return False
+            corr=np.fft.irfft(power,n=n)
+            h=max(corr[round(sr/440):round(sr/85)])/max(corr[0],1e-14)
+            streak=streak+1 if h>.52 or (h>.38 and power[hz<330].sum()>.65*energy) else 0
+            if streak>=3 or h>.72:return False
+    return True
+
+
+def render(path, dest, results, boundaries, target, params, report, inside=False):
     p, g, r, f = params
     if target and not 1 <= target <= 10:
         raise ValueError("Invalid target")
@@ -358,6 +395,21 @@ def render(path, dest, results, boundaries, target, params, report):
                 guard = round(max(p, 0.1 if certain else 0.20) * sr)
                 a = round(max(l[1] for l, h in pairs) * sr) + guard
                 b = round(min(h[0] for l, h in pairs) * sr) - guard
+                short = inside and i not in boundaries and end-start<=1.15*sr
+                if short:
+                    if not certain or spread>.09 or r<=0:continue
+                    # Require both alignments and inspect the unmodified gap.
+                    first=round(max(l[1] for l,h in pairs)*sr)
+                    last=round(min(h[0] for l,h in pairs)*sr)
+                    if first<src.tell() or last-first<g*sr or last>len(src):continue
+                    here=src.tell()
+                    src.seek(first)
+                    gap=src.read(last-first,dtype="float32",always_2d=True)
+                    src.seek(here)
+                    if not sentence_air(gap,sr):continue
+                    # Separate short-gap margin. Expand when protection is raised.
+                    pad=round(max(.025,p-.055)*sr)
+                    a,b=first+pad,last-pad
                 row = dict(
                     word=i,
                     start=start,
@@ -399,7 +451,10 @@ def render(path, dest, results, boundaries, target, params, report):
                 elif change:
                     edited += 1
                 region = None
-                if r > 0 and end - start >= g * sr and len(results) >= 2:
+                if short:
+                    row["in_sentence"]=True
+                    region=(0,len(x))
+                elif r > 0 and end - start >= g * sr and len(results) >= 2:
                     if len(x) > sr and not (certain and not risky(x, sr)):
                         region = isolated_air(x, sr)
                     if region is None and certain and not risky(x, sr):
@@ -418,7 +473,7 @@ def render(path, dest, results, boundaries, target, params, report):
                     lo, hi = region
                     part = x[lo:hi]
                     fade = min(max(round(f * sr), round(0.005 * sr)), len(part) // 2)
-                    gain = 10 ** (-r / 20)
+                    gain = 10 ** (-(min(r,22) if short else r) / 20)
                     ramp = np.linspace(1, gain, fade, dtype="float32")[:, None]
                     part[:fade] *= ramp
                     part[-fade:] *= ramp[::-1]
@@ -519,10 +574,10 @@ def main():
             ):
                 raise ValueError("Audio duration mismatch")
             report = []
-            stats = render(original, tmpout, results, bounds, target, params, report)
+            stats = render(original, tmpout, results, bounds, target, params, report, sys.argv[10:11]==["1"])
             (logs / "edits.json").write_text(json.dumps(report, indent=2))
             os.link(tmpout, dest)
-            event("done", [str(dest), *stats, str(logs)])
+            event("done", [str(dest), *stats, str(logs), sum(bool(row.get("in_sentence")) for row in report)])
     except Exception as exc:
         logging.exception("Processing failed")
         event("error", str(exc)[:220] + "\nLogs: " + str(logs))

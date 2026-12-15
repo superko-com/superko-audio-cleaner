@@ -2,7 +2,7 @@ import unittest, tempfile
 from pathlib import Path
 import numpy as np
 import soundfile as sf
-from worker import isolated_air, parse, render, compact, risky, grid_words
+from worker import sentence_air, isolated_air, parse, render, compact, risky, grid_words
 from praatio import textgrid
 
 
@@ -54,6 +54,33 @@ class Tests(unittest.TestCase):
         x = np.zeros((sr * 3, 1), dtype="float32")
         x[:9000, 0] = 0.01 * np.sin(np.arange(9000) * 0.08)
         self.assertIsNone(isolated_air(x, sr))
+
+    def test_vocal_veto(self):
+        for hz in [145,260,6700]:
+            t=np.arange(16000)/16000
+            y=.017*np.sin(2*np.pi*hz*t)*np.hanning(len(t))
+            self.assertFalse(sentence_air(y[:,None],16000))
+
+    def test_quiet_and_loud(self):
+        for v in [0,.002,.3]:
+            self.assertFalse(sentence_air(np.full((18000,2),v),44100))
+
+    def test_breath_switch(self):
+        sr=16000
+        n=sr//2
+        noise=np.random.default_rng(53).normal(0,.01,n)
+        noise=np.convolve(noise,[.25,.5,.25],mode="same")*np.hanning(n)
+        x=np.r_[np.full(sr,.25),noise,np.full(sr,.25)].astype("float32")
+        sf.write(self.a,x,sr,subtype="FLOAT")
+        seq=[(0,1,False),(1.5,2.5,False)]
+        uncertain=[(0,1,True),seq[1]]
+        for variants,enabled,expect in [([seq,seq],True,True),([seq,uncertain],True,False)]:
+            rows=[]
+            render(self.a,self.b,variants,set(),0,[.08,.25,40,.025],rows,enabled)
+            y,_=sf.read(self.b)
+            self.assertEqual(any(k.get("in_sentence") for k in rows),expect)
+            np.testing.assert_array_equal(y[:sr+400],x[:sr+400])
+            np.testing.assert_array_equal(y[-sr-400:],x[-sr-400:])
 
     def test_extend(self):
         self.assertEqual(self.example(1.5, 5)[2:], (1, 0))
