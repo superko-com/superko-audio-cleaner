@@ -27,4 +27,4 @@ zvuku jsou pevně určené kvůli zachování funkčního prostředí 5.5.0.
 Pokud instalace selže, uschovej výpis terminálu. Další pokyny najdeš
 v README.md. Archiv neobsahuje nahrávky ani osobní nastavení.
 
-https://github.com/superko-com/superko-audio-cleaner/releases/tag/v5.5.0
+https://github.com/superko-com/superko-audio-cleaner/raw/2efcd43ca5652c0e8509f47ea8797c0c183def06/Superko-Audio-Cleaner-5.5.0-Install.sh

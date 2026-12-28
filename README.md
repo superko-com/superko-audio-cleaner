@@ -10,7 +10,7 @@ Superko Audio Cleaner 5.5.0 lokálně zeslabuje nádechy mezi slovy i odstavci. 
 
 Doporučujeme Ubuntu Desktop 22.04 x86-64, pro delší nahrávky 16 GB RAM, několik GB volného místa a prostor pro pracovní WAV. Samostatná grafická karta není potřeba. Ubuntu 24.04 zatím není ověřené. Instalace vyžaduje internet a oprávnění sudo.
 
-1. Zavři Cleaner. Z [vydání 5.5.0](https://github.com/superko-com/superko-audio-cleaner/releases/tag/v5.5.0) stáhni Superko-Audio-Cleaner-5.5.0-Install.sh.
+1. Zavři Cleaner. Z [GitHubu](https://github.com/superko-com/superko-audio-cleaner/raw/2efcd43ca5652c0e8509f47ea8797c0c183def06/Superko-Audio-Cleaner-5.5.0-Install.sh) stáhni Superko-Audio-Cleaner-5.5.0-Install.sh.
 2. Ve složce se souborem otevři terminál a jako běžný uživatel spusť následující příkaz.
 
        bash Superko-Audio-Cleaner-5.5.0-Install.sh
@@ -89,7 +89,7 @@ The application identifies gaps between words and reduces unwanted sounds within
 
 Use Ubuntu Desktop 22.04 x86-64 with sudo access, internet for setup and several GB free plus space for temporary WAV files. 16 GB RAM is recommended for long recordings. No dedicated GPU is needed. Ubuntu 24.04 has not been validated.
 
-Download Superko-Audio-Cleaner-5.5.0-Install.sh from the [release](https://github.com/superko-com/superko-audio-cleaner/releases/tag/v5.5.0). Open a terminal in the download folder. For both new installations and updates close the app, then run as a normal user.
+Download Superko-Audio-Cleaner-5.5.0-Install.sh from [GitHub](https://github.com/superko-com/superko-audio-cleaner/raw/2efcd43ca5652c0e8509f47ea8797c0c183def06/Superko-Audio-Cleaner-5.5.0-Install.sh). Open a terminal in the download folder. For both new installations and updates close the app, then run as a normal user.
 
     bash Superko-Audio-Cleaner-5.5.0-Install.sh
 
