@@ -1,5 +1,11 @@
 # Changelog
 
+## v5.5.0 - 2026-12-28
+
+- Extend paragraph pauses in quiet background noise and check alternate timing for very short gaps.
+- Protect voiced regions during attenuation. Show the adjusted and requested pause counts.
+- Add three tests for quiet noise, pitched sound and stereo audio.
+
 ## v5.4.0 - 2026-12-15
 
 - Add optional in-sentence breath reduction for Czech and English recordings, including batches.

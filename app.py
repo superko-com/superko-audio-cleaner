@@ -18,7 +18,7 @@ PROFILES = {
 
 class App(Gtk.Window):
     def __init__(self):
-        super().__init__(title="Superko Audio Cleaner · 5.4.0")
+        super().__init__(title="Superko Audio Cleaner · 5.5.0")
         self.set_default_size(900, 680)
         self.set_border_width(20)
         self.set_icon_from_file(str(HERE / "icon.svg"))
@@ -176,7 +176,7 @@ class App(Gtk.Window):
         b = d.get_content_area()
         b.set_spacing(10)
         b.set_border_width(16)
-        self.label(b, "Superko Audio Cleaner · 5.4.0")
+        self.label(b, "Superko Audio Cleaner · 5.5.0")
         self.label(b, "Powered by Montreal Forced Aligner and open-source libraries.")
         for name, url in [
             ("Superko Website (Czech)", "https://www.superko.com"),
@@ -408,7 +408,7 @@ class App(Gtk.Window):
         self.seek.set_range(0, max(self.duration, 1))
         self.seek.set_value(0)
         self.status.set_text(
-            f"Attenuated {v[1]} gaps ({v[6]} in-sentence) · Paragraphs adjusted {v[3]} · Skipped {v[4]} · See Logs for details."
+            f"Attenuated {v[1]} gaps ({v[6]} in-sentence) · Pauses {v[3]}/{v[3]+v[4]} · Skipped {v[4]} · See Logs for details."
         )
         if self.batchdir:
             self.summary.append((self.src.name, v[4]))

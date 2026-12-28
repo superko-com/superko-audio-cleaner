@@ -4,22 +4,24 @@
 
 ## Česky
 
-Superko Audio Cleaner 5.4.0 lokálně zeslabuje nádechy mezi slovy i odstavci. Podporuje českou a anglickou řeč, WAV a MP3, přetažení souborů, dávky, porovnání přehrávek a export. Přepis pomáhá chránit řeč. Nepřesné zarovnání může poškodit koncovky a některé nádechy mohou zůstat.
+Superko Audio Cleaner 5.5.0 lokálně zeslabuje nádechy mezi slovy i odstavci. Podporuje českou a anglickou řeč, WAV a MP3, přetažení souborů, dávky, porovnání přehrávek a export. Přepis pomáhá chránit řeč. Nepřesné zarovnání může poškodit koncovky a některé nádechy mohou zůstat.
 
 ### Nový notebook a aktualizace
 
 Doporučujeme Ubuntu Desktop 22.04 x86-64, pro delší nahrávky 16 GB RAM, několik GB volného místa a prostor pro pracovní WAV. Samostatná grafická karta není potřeba. Ubuntu 24.04 zatím není ověřené. Instalace vyžaduje internet a oprávnění sudo.
 
-1. Zavři Cleaner. Z [vydání 5.4.0](https://github.com/superko-com/superko-audio-cleaner/releases/tag/v5.4.0) stáhni Superko-Audio-Cleaner-5.4.0-Install.sh.
+1. Zavři Cleaner. Z [vydání 5.5.0](https://github.com/superko-com/superko-audio-cleaner/releases/tag/v5.5.0) stáhni Superko-Audio-Cleaner-5.5.0-Install.sh.
 2. Ve složce se souborem otevři terminál a jako běžný uživatel spusť následující příkaz.
 
-       bash Superko-Audio-Cleaner-5.4.0-Install.sh
+       bash Superko-Audio-Cleaner-5.5.0-Install.sh
 
 3. Po dokončení spusť Superko Audio Cleaner z nabídky aplikací.
 
 Alternativně rozbal ZIP a v rozbalené složce spusť bash install.sh nebo pro aktualizaci bash update.sh. Předchozí verzi nepotřebuješ. Skript přes apt doinstaluje GTK a FFmpeg. Při čisté instalaci získá Micromambu 2.10.0, prostředí s MFA 3.4.5 a Kalpy 0.10.6, český slovník a model 3.3.0 a anglický slovník a model 3.1.0. Stávající kompatibilní prostředí superko-v4 znovu použije. Nastavení V5 zůstává zachováno.
 
 ### Zpracování a kontrola
+
+Verze 5.5.0 umožňuje prodloužení pauzy i při slabém šumu. Zkontroluj počet upravených pauz a poslechem ověř jejich umístění.
 
 Vyber soubor, vlož nebo načti přesný přepis a zvol jazyk. Odstavce odděl prázdným řádkem. Bez prázdných řádků se každý neprázdný řádek počítá jako odstavec. V dávce použij pro každé audio stejně pojmenovaný TXT v UTF-8.
 
@@ -42,9 +44,11 @@ Superko Audio Cleaner uses transcript-guided forced alignment to reduce unwanted
 
 Designed for content creators working with ElevenLabs and other text-to-speech platforms.
 
-## Version 5.4.0
+## Version 5.5.0
 
-**In-sentence breath reduction** is enabled by default for new settings. It checks short gaps inside paragraphs for breath-like sounds. Switch it off to use the 5.3 processing rules. The setting also applies to batch jobs.
+Paragraph extensions can use low-level background noise. Check the adjusted pause count and listen for misplaced pauses.
+
+**In-sentence breath reduction** is enabled by default for new settings. It checks short gaps inside paragraphs for breath-like sounds. Switch it off to disable this extra processing inside sentences. The setting also applies to batch jobs.
 
 For gaps up to 1.15 seconds, the new mode limits attenuation to 22 dB and uses a separate protection margin of 25 ms or Word protection minus 55 ms, whichever is greater. It skips uncertain boundaries. Listen to word endings before exporting. Some breaths may remain.
 
@@ -85,9 +89,9 @@ The application identifies gaps between words and reduces unwanted sounds within
 
 Use Ubuntu Desktop 22.04 x86-64 with sudo access, internet for setup and several GB free plus space for temporary WAV files. 16 GB RAM is recommended for long recordings. No dedicated GPU is needed. Ubuntu 24.04 has not been validated.
 
-Download Superko-Audio-Cleaner-5.4.0-Install.sh from the [release](https://github.com/superko-com/superko-audio-cleaner/releases/tag/v5.4.0). Open a terminal in the download folder. For both new installations and updates close the app, then run as a normal user.
+Download Superko-Audio-Cleaner-5.5.0-Install.sh from the [release](https://github.com/superko-com/superko-audio-cleaner/releases/tag/v5.5.0). Open a terminal in the download folder. For both new installations and updates close the app, then run as a normal user.
 
-    bash Superko-Audio-Cleaner-5.4.0-Install.sh
+    bash Superko-Audio-Cleaner-5.5.0-Install.sh
 
 Alternatively extract the project ZIP and run bash install.sh or bash update.sh in the extracted folder. All three commands run the same installer. No earlier version is needed. Open Superko Audio Cleaner from Applications.
 

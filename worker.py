@@ -1,4 +1,4 @@
-"""Superko 5.2 local repair. All edit coordinates are source frames."""
+"""Superko 5.5.0. All edit coordinates are source frames."""
 
 import sys, os, json, subprocess, tempfile, logging, re, unicodedata, shutil, bisect
 from pathlib import Path
@@ -362,6 +362,56 @@ def sentence_air(signal, sr):
     return True
 
 
+def quiet_core(x, sr, margin):
+    """Find a long low-energy valley and protect voiced edges on every channel."""
+    step = round(sr * .01)
+    n = len(x)//step
+    if n < 28 or sr < 12000 or n > 6000:
+        return None
+    z = x[:n*step].reshape(n, step, -1)
+    rms = np.sqrt(np.mean(z*z, axis=1)).max(axis=1)
+    peaks = np.max(np.abs(z), axis=(1,2))
+    quiet = (rms < .018) & (peaks < .085)
+    edges = np.flatnonzero(np.diff(np.r_[False,quiet,False].astype(int)))
+    a,b = max(edges.reshape(-1,2), key=lambda ab: ab[1]-ab[0], default=(0,0))
+    a,b = int(a),int(b)
+    if b-a < 27:
+        return None
+    lo = max(margin, (a+4)*step)
+    hi = min(len(x)-margin, (b-4)*step)
+    if hi-lo < 10*step:
+        return None
+    # Five consecutive quiet frames, away from the protected ends.
+    scores = np.convolve(rms[lo//step+1:hi//step], np.ones(5)/5, 'valid')
+    k = int(scores.argmin())
+    if scores[k] > .0045:
+        return None
+    pos = (lo//step+1+k)*step+step*5//2
+    if not safe_air(x[pos-2*step:pos+2*step], sr):
+        return None
+    return lo, hi, pos
+
+
+def safe_air(x, sr):
+    # Veto sustained pitches and sibilants, including quiet speech.
+    n = round(sr*.032)
+    win = np.hanning(n)
+    hz = np.fft.rfftfreq(n, 1/sr)
+    for ch in x.T:
+        streak = 0
+        for frame in np.lib.stride_tricks.sliding_window_view(ch,n)[::round(.01*sr)]:
+            if np.mean(frame**2) < .002**2:
+                streak = 0
+                continue
+            power = abs(np.fft.rfft(frame*win))**2
+            corr = np.fft.irfft(power,n=n)
+            h = np.max(corr[round(sr/440):round(sr/85)])/max(corr[0],1e-15)
+            streak = streak+1 if h > .52 else 0
+            if streak >= 3 or h > .78 or power[hz>4700].sum() > .55*power.sum():
+                return False
+    return True
+
+
 def render(path, dest, results, boundaries, target, params, report, inside=False):
     p, g, r, f = params
     if target and not 1 <= target <= 10:
@@ -418,10 +468,33 @@ def render(path, dest, results, boundaries, target, params, report, inside=False
                     spread=spread,
                     unknown=unknown,
                 )
+                core = None
+                # Extensions only. Never discard source audio on this route.
+                if change and len(pairs)>=2 and target*sr > end-start:
+                    options = [(start,end)]
+                    if end-start < .25*sr:
+                        options += [(round(l[1]*sr),round(h[0]*sr)) for l,h in pairs[1:]
+                                    if abs(l[1]-left[1])<=2 and abs(h[0]-right[0])<=2]
+                    for u,v in options:
+                        if not (src.tell()<=u<v<=len(src) and .35*sr<=v-u<min(target,60)*sr):
+                            continue
+                        here = src.tell()
+                        src.seek(u)
+                        probe = src.read(v-u,dtype="float32",always_2d=True)
+                        src.seek(here)
+                        if not np.isfinite(probe).all():
+                            raise ValueError("Invalid samples")
+                        core = quiet_core(probe,sr,round(max(.10,p)*sr))
+                        if core is not None:
+                            start,end = u,v
+                            a,b = u+core[0],u+core[1]
+                            row.update(start=u,end=v,output_start=u+shift,method="quiet_core",
+                                       alternate=(u,v)!=options[0])
+                            break
                 if (
                     b - a < round(0.025 * sr)
                     or b - a > sr * 60
-                    or spread > 0.300001
+                    or (core is None and spread > 0.300001)
                     or a < src.tell()
                     or b > len(src)
                 ):
@@ -444,14 +517,19 @@ def render(path, dest, results, boundaries, target, params, report, inside=False
                     and silent_span(x, sr, max(0, -delta) + round(0.45 * sr))
                     is not None
                 )
-                if delta and (pos is None or not (certain or verified_silence)):
+                if core is not None:
+                    pos = core[2]-core[0]
+                elif delta and (pos is None or not (certain or verified_silence)):
                     skipped += 1
                     row["skip"] = "insufficient silence or uncertain word"
                     delta = 0
-                elif change:
+                if change and "skip" not in row:
                     edited += 1
                 region = None
-                if short:
+                if core is not None:
+                    if r>0 and end-start>=g*sr and safe_air(x,sr):
+                        region = (0,len(x))
+                elif short:
                     row["in_sentence"]=True
                     region=(0,len(x))
                 elif r > 0 and end - start >= g * sr and len(results) >= 2:
